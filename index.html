@@ -831,7 +831,6 @@ async function _liloAutoCloseStale(){
 
 async function closeShift(){
   if(!S.shift)return null;
-  await db.shifts.where('id').equals(S.shift.id).modify({end_time:Date.now(),status:'closed',cash_close:S.cashClose||0});
   const allShiftSales=await db.sales.where('shift_id').equals(S.shift.id).toArray();
   const sales=allShiftSales.filter(x=>x.status!=='cancelled'); // no contar canceladas
   const total=sales.reduce((s,x)=>s+(x.total||0),0);
@@ -844,9 +843,21 @@ async function closeShift(){
     pt[s.payment_method]=(pt[s.payment_method]||0)+(s.total||0);
   });
   const fondo=S.shift.fondo_caja||0;
-  const cashInRegister=fondo+pt.cash;
+  let gastos=[];try{gastos=await db.gastos.where('shift_id').equals(S.shift.id).toArray();}catch(_){}
+  const gastosTotal=gastos.reduce((a,g)=>a+(g.monto||0),0);
+  const cashInRegister=fondo+pt.cash-gastosTotal;
+  const cashClose=S.cashClose||0;
+  // Se guarda el corte completo para consultarlo después en Historial de Turnos
+  await db.shifts.where('id').equals(S.shift.id).modify({
+    end_time:Date.now(),status:'closed',cash_close:cashClose,
+    fondo_caja:fondo,total_ventas:total,ventas_count:sales.length,
+    efectivo:pt.cash||0,tarjeta:pt.card||0,transferencia:pt.transfer||0,
+    gastos_total:gastosTotal,gastos_count:gastos.length,
+    efectivo_esperado:cashInRegister,diferencia:cashClose-cashInRegister,
+    cerrado_por:S.user?.name||''
+  });
   S.shift=null;
-  return{total,count:sales.length,brandTotals:bt,payTotals:pt,fondo,cashInRegister};
+  return{total,count:sales.length,brandTotals:bt,payTotals:pt,fondo,cashInRegister,gastosTotal,gastosCount:gastos.length};
 }
 
 async function loadDashboardData(){
@@ -2185,6 +2196,7 @@ async function renderHistoryDays(){
   const clearBtn=S.historyDate?`<button class="btn-icon" data-action="history-clear-date" style="font-size:12px;">✕ Todos</button>`:'';
   const header=`<div class="section-header" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
     <div class="section-title" style="flex:1;">Historial por Día</div>
+    ${S.user?.role==='owner'?`<button class="btn-icon" onclick="window._rocaLimpiarHistorial()" style="font-size:12px;padding:6px 12px;color:var(--danger);border:1px solid var(--danger);background:transparent;">🗑️ Limpiar historial</button>`:''}
     ${_liloHistModeToggle()}${dateInput}${clearBtn}
     <button class="btn-icon" data-action="history-apply-date" style="background:var(--li);color:#fff;font-size:12px;padding:6px 12px;">Filtrar</button>
   </div>`;
@@ -2278,6 +2290,7 @@ async function renderHistory(){
   const clearBtn=S.historyDate?`<button class="btn-icon" data-action="history-clear-date" style="font-size:12px;">✕ Todos</button>`:'';
   const header=`<div class="section-header" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
     <div class="section-title" style="flex:1;">Historial de Turnos</div>
+    ${S.user?.role==='owner'?`<button class="btn-icon" onclick="window._rocaLimpiarHistorial()" style="font-size:12px;padding:6px 12px;color:var(--danger);border:1px solid var(--danger);background:transparent;">🗑️ Limpiar historial</button>`:''}
     ${_liloHistModeToggle()}${dateInput}${clearBtn}
     <button class="btn-icon" data-action="history-apply-date" style="background:var(--li);color:#fff;font-size:12px;padding:6px 12px;">Filtrar</button>
   </div>`;
@@ -2387,29 +2400,40 @@ async function renderShiftClose(){
   });
   const isAdmin=S.user?.role==='owner';
   const fondo=S.shift.fondo_caja||0;
-  const cashInReg=fondo+pt.cash;
+  let gastos=[];try{gastos=await db.gastos.where('shift_id').equals(S.shift.id).toArray();}catch(_){}
+  const gastosTotal=gastos.reduce((a,g)=>a+(g.monto||0),0);
+  const cashInReg=fondo+pt.cash-gastosTotal;
+  const resumen=`
+    <div class="info-box" style="margin-bottom:14px;">
+      <div style="font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--t3);margin-bottom:8px;">Resumen del corte</div>
+      <div class="info-row"><span class="info-label">🏦 Fondo de caja</span><span class="info-val">${fmt(fondo)}</span></div>
+      <div class="info-row"><span class="info-label">🧾 Total vendido</span><span class="info-val" style="font-size:20px;font-family:var(--serif);">${fmt(total)}</span></div>
+      <div style="padding-left:14px;">
+        ${Object.entries(PAY).map(([m,pv])=>`<div class="info-row" style="font-size:12px;"><span class="info-label">${pv.icon} ${pv.name}</span><span class="info-val">${fmt(pt[m]||0)}</span></div>`).join('')}
+      </div>
+      <div style="border-top:1px solid var(--border);margin:8px 0;padding-top:8px;">
+        <div class="info-row"><span class="info-label">💸 Gastos del turno ${gastos.length?`(${gastos.length})`:''}</span><span class="info-val" style="color:${gastosTotal?'var(--danger)':'var(--t2)'};">${gastosTotal?'−'+fmt(gastosTotal):'Sin gastos'}</span></div>
+        ${gastos.length?`<div style="padding-left:14px;">${gastos.sort((x,y)=>(x.timestamp||0)-(y.timestamp||0)).map(g=>`<div class="info-row" style="font-size:12px;"><span class="info-label">${fmtTime(g.timestamp)} · ${esc(g.nota||'Gasto')}</span><span class="info-val">${fmt(g.monto||0)}</span></div>`).join('')}</div>`:''}
+      </div>
+      <div class="info-row" style="background:var(--ok-bg);border-radius:var(--rxs);padding:8px 10px;margin-top:6px;">
+        <span class="info-label" style="color:var(--ok);font-weight:700;">💰 Debe haber en caja</span>
+        <span class="info-val" style="color:var(--ok);font-size:18px;">${fmt(cashInReg)}</span>
+      </div>
+      <div style="font-size:11px;color:var(--t3);margin-top:4px;">Fondo + ventas en efectivo − gastos</div>
+    </div>`;
   return`
   <div class="view" style="max-width:520px;margin:0 auto;">
     <div class="section-title" style="margin-bottom:20px;">Cierre de Turno</div>
+    ${resumen}
     <div class="info-box">
       <div class="info-row"><span class="info-label">Empleada</span><span class="info-val">${esc(S.user.name)}</span></div>
       <div class="info-row"><span class="info-label">Inicio de turno</span><span class="info-val">${fmtTime(S.shift.start_time)}</span></div>
       <div class="info-row"><span class="info-label">Ventas realizadas</span><span class="info-val">${sales.length}${cancelledCount>0?` <span style="font-size:11px;color:var(--danger);font-weight:400;">(+${cancelledCount} cancelada${cancelledCount!==1?'s':''})</span>`:''}</span></div>
       ${isAdmin?`
       <div style="border-top:1px solid var(--border);margin:10px 0;padding-top:10px;">
-        <div class="info-row"><span class="info-label">Fondo de caja</span><span class="info-val">${fmt(fondo)}</span></div>
-        <div class="info-row"><span class="info-label">Total del turno</span><span class="info-val" style="font-size:20px;font-family:var(--serif);">${fmt(total)}</span></div>
-        <div class="info-row" style="background:var(--ok-bg);border-radius:var(--rxs);padding:6px 8px;margin-top:6px;">
-          <span class="info-label" style="color:var(--ok);font-weight:600;">💰 Efectivo en caja</span>
-          <span class="info-val" style="color:var(--ok);">${fmt(cashInReg)}</span>
-        </div>
         <div style="border-top:1px solid var(--border);margin:10px 0;padding-top:10px;">
           <div style="font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--t3);margin-bottom:6px;">Por marca</div>
           ${Object.entries(BRANDS).map(([b,bv])=>`<div class="info-row"><span class="info-label" style="color:${bv.hex}">${bv.icon} ${bv.name}</span><span class="info-val">${fmt(bt[b])}</span></div>`).join('')}
-        </div>
-        <div style="border-top:1px solid var(--border);padding-top:8px;">
-          <div style="font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--t3);margin-bottom:6px;">Por método de pago</div>
-          ${Object.entries(pt).map(([m,v])=>`<div class="info-row"><span class="info-label">${PAY[m]?.icon||''} ${PAY[m]?.name||m}</span><span class="info-val">${fmt(v)}</span></div>`).join('')}
         </div>
       </div>`:''}
     </div>
@@ -2419,7 +2443,7 @@ async function renderShiftClose(){
       <div style="font-size:12px;color:var(--t3);">Cuenta el dinero físico que tienes en caja y escribe el total.</div>
     </div>
     <button class="btn-primary" style="width:100%;padding:14px;margin-top:16px;" data-action="confirm-close-shift">
-      🔒 Cerrar Turno
+      🔒 Cerrar y guardar corte
     </button>
   </div>`;
 }
@@ -3019,21 +3043,22 @@ function renderShiftDoneModal(){
         <div style="border-top:1px solid var(--border);margin:10px 0;padding-top:10px;">
           <div class="info-row"><span class="info-label">💰 Declaraste en caja</span><span class="info-val" style="font-weight:700;">${fmt(s.cashClose||0)}</span></div>
         </div>
-        ${isAdmin?`
         <div style="border-top:1px solid var(--border);margin:10px 0;padding-top:10px;">
-          <div class="info-row"><span class="info-label">Fondo de caja</span><span class="info-val">${fmt(s.fondo||0)}</span></div>
-          <div class="info-row"><span class="info-label">Total ventas del día</span><span class="info-val" style="font-size:18px;font-family:var(--serif);">${fmt(s.total)}</span></div>
+          <div class="info-row"><span class="info-label">🏦 Fondo de caja</span><span class="info-val">${fmt(s.fondo||0)}</span></div>
+          <div class="info-row"><span class="info-label">🧾 Total vendido</span><span class="info-val" style="font-size:18px;font-family:var(--serif);">${fmt(s.total)}</span></div>
+          <div class="info-row"><span class="info-label">💸 Gastos</span><span class="info-val" style="color:${s.gastosTotal?'var(--danger)':'var(--t2)'};">${s.gastosTotal?'−'+fmt(s.gastosTotal):'Sin gastos'}</span></div>
           <div class="info-row" style="background:var(--s2);border-radius:var(--rxs);padding:6px 8px;margin:4px 0;">
             <span class="info-label" style="font-weight:600;">📊 Esperado en caja</span>
             <span class="info-val">${fmt(s.cashInRegister||0)}</span>
           </div>
           ${(()=>{const diff=(s.cashClose||0)-(s.cashInRegister||0);const ok=Math.abs(diff)<0.01;const over=diff>0;return`<div class="info-row" style="background:${ok?'var(--ok-bg)':over?'var(--warn-bg)':'var(--danger-bg)'};border-radius:var(--rxs);padding:6px 8px;margin:4px 0;">
             <span class="info-label" style="color:${ok?'var(--ok)':over?'var(--warn)':'var(--danger)'};font-weight:700;">${ok?'✅ Cuadra perfecto':over?'📈 Sobrante':'⚠️ Faltante'}</span>
-            <span class="info-val" style="color:${ok?'var(--ok)':over?'var(--warn)':'var(--danger)'};font-weight:700;">${ok?'':over?'+':''}${fmt(diff)}</span>
+            <span class="info-val" style="color:${ok?'var(--ok)':over?'var(--warn)':'var(--danger)'};font-weight:700;">${ok?'':over?'+':'−'}${fmt(Math.abs(diff))}</span>
           </div>`;})()}
         </div>
+        ${isAdmin?`
         <div style="border-top:1px solid var(--border);padding-top:10px;margin-bottom:6px;">
-          <div style="font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--t3);margin-bottom:8px;">Ventas por marca</div>
+          <div style="font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--t3);margin-bottom:8px;">Ventas por categoría</div>
           ${Object.entries(BRANDS).map(([b,bv])=>`
             <div class="info-row">
               <span class="info-label"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${bv.hex};margin-right:5px;"></span>${bv.icon} ${bv.name}</span>
@@ -3044,7 +3069,7 @@ function renderShiftDoneModal(){
           <div style="font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--t3);margin-bottom:8px;">Por método de pago</div>
           ${Object.entries(PAY).map(([m,pv])=>`<div class="info-row"><span class="info-label">${pv.icon} ${pv.name}</span><span class="info-val">${fmt((s.payTotals||{})[m]||0)}</span></div>`).join('')}
         </div>`:
-        `<div style="font-size:12px;color:var(--t2);margin-top:8px;">¡Buen trabajo hoy! El resumen completo lo ven las administradoras.</div>`}
+        `<div style="font-size:12px;color:var(--t2);margin-top:8px;">✅ Corte guardado. ¡Buen trabajo hoy!</div>`}
       </div>
       <button class="btn-primary" style="width:100%;padding:12px;" data-action="close-modal">Listo</button>
     </div>
@@ -4266,6 +4291,37 @@ window.addEventListener('DOMContentLoaded',init);
 
 
 
+
+// Limpiar historial: borra ventas, mesas, gastos y cortes (no toca productos, usuarios ni descuentos)
+window._rocaLimpiarHistorial=async function(){
+  if(S.user?.role!=='owner')return;
+  if(!confirm('¿Borrar TODO el historial?\n\nSe eliminan: ventas, mesas, gastos y cortes.\nProductos, usuarios y descuentos NO se tocan.\n\nEsto no se puede deshacer.'))return;
+  const t=prompt('Para confirmar escribe: BORRAR');
+  if((t||'').trim().toUpperCase()!=='BORRAR')return;
+  _rocaBusy&&_rocaBusy(true);
+  let total=0;
+  try{
+    for(const c of ['sales','mesas','gastos','shifts']){
+      for(let vuelta=0;vuelta<250;vuelta++){
+        const snap=await _fs.collection(ROCA_NS+c).limit(400).get({source:'server'});
+        if(snap.empty)break;
+        const b=_fs.batch();snap.docs.forEach(d=>b.delete(d.ref));await b.commit();total+=snap.size;
+      }
+    }
+    S.shift=null;S.mesasAbiertas=[];S.mesaActiva=null;S.popularity={};
+    _rocaBusy&&_rocaBusy(false);
+    alert('Historial limpio. Se borraron '+total+' registros.');
+    await navigateTo('history');
+  }catch(e){
+    console.error('Limpiar historial',e);_rocaBusy&&_rocaBusy(false);
+    alert('No se pudo terminar de borrar. Revisa la conexión e intenta otra vez.');
+  }
+};
+function _rocaBusy(on){
+  let el=document.getElementById('roca-busy');
+  if(on){if(!el){el=document.createElement('div');el.id='roca-busy';el.style.cssText='position:fixed;inset:0;z-index:999;background:rgba(13,13,13,.82);display:flex;align-items:center;justify-content:center;color:var(--t1);font-size:15px;';el.textContent='Borrando historial…';document.body.appendChild(el);}}
+  else if(el)el.remove();
+}
 // Botón "Abrir Mesa": si el nombre escrito es de una mesa ocupada, el botón dice "Ocupada" y no deja abrirla
 window._rocaMesaBtn=function(){
   const ob=document.querySelector('[data-action="confirmar-abrir-mesa"]');if(!ob)return;
