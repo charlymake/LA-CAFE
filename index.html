@@ -559,6 +559,75 @@ html,body{overscroll-behavior:none;}
 </style>
 
 <div id="app"></div>
+<!-- ═══ Intro navideña (3 s): copos de nieve + árbol. Solo del 1 de diciembre al 6 de enero ═══ -->
+<style>
+#roca-xmas{position:fixed;inset:0;z-index:10000;background:radial-gradient(ellipse at 50% 70%,#0b1a2a 0%,#000 70%);overflow:hidden;display:flex;align-items:center;justify-content:center;transition:opacity .5s ease;cursor:pointer;}
+#roca-xmas.out{opacity:0;pointer-events:none;}
+#roca-xmas canvas{position:absolute;inset:0;width:100%;height:100%;}
+#roca-xmas .tree{position:relative;width:min(46vh,60vw);height:auto;transform-origin:50% 100%;animation:xTree .9s cubic-bezier(.2,1.4,.4,1) .25s both;filter:drop-shadow(0 10px 30px rgba(60,255,120,.18));}
+#roca-xmas .tier{transform-box:fill-box;transform-origin:50% 100%;animation:xTier .5s cubic-bezier(.2,1.5,.4,1) both;}
+#roca-xmas .t1{animation-delay:.35s}#roca-xmas .t2{animation-delay:.5s}#roca-xmas .t3{animation-delay:.65s}
+#roca-xmas .star{transform-origin:150px 52px;animation:xStar .7s cubic-bezier(.2,1.6,.4,1) 1.05s both,xGlow 1.2s ease-in-out 1.75s infinite alternate;}
+#roca-xmas .orn{transform-box:fill-box;transform-origin:center;animation:xPop .35s cubic-bezier(.2,1.8,.4,1) both,xTw 1s ease-in-out infinite alternate;}
+#roca-xmas .msg{position:absolute;bottom:9vh;left:0;right:0;text-align:center;color:#fff;font-family:var(--serif,Georgia,serif);font-size:clamp(20px,3.4vh,32px);letter-spacing:.04em;opacity:0;animation:xMsg .8s ease 1.5s forwards;text-shadow:0 2px 12px rgba(0,0,0,.6);}
+#roca-xmas .msg small{display:block;font-family:var(--font,sans-serif);font-size:.45em;letter-spacing:.3em;color:#cfd8e3;margin-top:6px;}
+@keyframes xTree{from{transform:scale(0) translateY(40px);opacity:0}to{transform:scale(1);opacity:1}}
+@keyframes xTier{from{transform:scaleY(0) scaleX(.3);opacity:0}to{transform:none;opacity:1}}
+@keyframes xStar{from{transform:scale(0) rotate(-200deg);opacity:0}to{transform:scale(1) rotate(0);opacity:1}}
+@keyframes xGlow{from{filter:drop-shadow(0 0 4px #ffe066)}to{filter:drop-shadow(0 0 16px #ffd23f)}}
+@keyframes xPop{from{transform:scale(0)}to{transform:scale(1)}}
+@keyframes xTw{from{opacity:.75}to{opacity:1}}
+@keyframes xMsg{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){#roca-xmas *{animation-duration:.01s!important;animation-delay:0s!important}}
+</style>
+<script>
+(function(){
+  const d=new Date(),m=d.getMonth(),day=d.getDate();
+  if(!(m===11||(m===0&&day<=6)))return; // temporada navideña
+  const ov=document.createElement('div');ov.id='roca-xmas';ov.setAttribute('aria-hidden','true');
+  const G1='#1fa64a',G2='#127a33',G3='#46d36b',OL='#0a4d1f';
+  const tier=(cls,y,w,h)=>{ // copa con borde ondulado
+    const cx=150,top=y,bot=y+h,half=w/2,n=6,step=w/n;let p=`M${cx},${top} L${cx+half},${bot-6}`;
+    for(let i=n;i>0;i--){const x1=cx-half+step*i,x0=x1-step;p+=` Q${(x0+x1)/2},${bot+12} ${x0},${bot-6}`;}
+    p+=' Z';
+    return `<g class="tier ${cls}"><path d="${p}" fill="${G1}" stroke="${OL}" stroke-width="5" stroke-linejoin="round"/>
+      <path d="M${cx},${top+14} L${cx-half*0.55},${bot-14}" stroke="${G3}" stroke-width="6" stroke-linecap="round" opacity=".55"/>
+      <path d="M${cx+8},${top+22} L${cx+half*0.7},${bot-12}" stroke="${G2}" stroke-width="7" stroke-linecap="round" opacity=".6"/></g>`;
+  };
+  const orns=[[118,150,'#ffd23f'],[176,165,'#e53935'],[140,200,'#3ad0ff'],[196,222,'#ffd23f'],[104,238,'#e53935'],[160,252,'#39ff88'],[124,296,'#ffd23f'],[186,300,'#e53935'],[150,322,'#3ad0ff'],[96,318,'#39ff88'],[212,326,'#ffd23f']];
+  const ornSvg=orns.map((o,i)=>`<g class="orn" style="animation-delay:${1.2+i*0.07}s,${1.6+i*0.13}s"><circle cx="${o[0]}" cy="${o[1]}" r="11" fill="${o[2]}" stroke="#0a3d18" stroke-width="3"/><circle cx="${o[0]-4}" cy="${o[1]-4}" r="3.5" fill="#fff" opacity=".85"/><rect x="${o[0]-4}" y="${o[1]-16}" width="8" height="6" rx="1.5" fill="#c9a24a" stroke="#0a3d18" stroke-width="2"/></g>`).join('');
+  const lights=[[130,120],[168,128],[112,182],[150,186],[188,196],[96,276],[138,270],[178,276],[216,286],[118,346],[160,350],[200,352]].map((l,i)=>`<circle class="orn" style="animation-delay:${1.1+i*0.05}s,${1.5+(i%4)*0.2}s" cx="${l[0]}" cy="${l[1]}" r="3.6" fill="#fffbe0"/>`).join('');
+  ov.innerHTML=`<canvas></canvas>
+  <svg class="tree" viewBox="0 0 300 430" xmlns="http://www.w3.org/2000/svg">
+    <rect x="132" y="352" width="36" height="52" rx="6" fill="#8a4b1c" stroke="#3e1f08" stroke-width="5"/>
+    <rect x="140" y="356" width="9" height="44" rx="3" fill="#b06a2c"/>
+    ${tier('t3',200,250,165)}${tier('t2',120,200,130)}${tier('t1',62,140,95)}
+    ${lights}${ornSvg}
+    <g class="star"><path d="M150,22 L160,44 L184,46 L166,62 L172,86 L150,73 L128,86 L134,62 L116,46 L140,44 Z" fill="#ffd23f" stroke="#b8860b" stroke-width="4" stroke-linejoin="round"/><path d="M150,34 L156,47 L150,58 Z" fill="#fff6b0"/></g>
+  </svg>
+  <div class="msg">¡Feliz Navidad!<small>CAFETERÍA LA ROCA</small></div>`;
+  const mount=()=>{document.body.appendChild(ov);run();};
+  if(document.body)mount();else document.addEventListener('DOMContentLoaded',mount);
+  function run(){
+    const cv=ov.querySelector('canvas'),cx=cv.getContext('2d');let W,H,dpr=Math.min(window.devicePixelRatio||1,2);
+    const size=()=>{W=cv.clientWidth;H=cv.clientHeight;cv.width=W*dpr;cv.height=H*dpr;cx.setTransform(dpr,0,0,dpr,0,0);};size();
+    const flakes=[];
+    for(let i=0;i<140;i++){const big=i<22;flakes.push({x:Math.random()*W,y:Math.random()*H*1.3-H*0.6,r:big?9+Math.random()*16:1+Math.random()*3,vy:big?40+Math.random()*40:50+Math.random()*90,vx:-15+Math.random()*30,rot:Math.random()*6,vr:-.6+Math.random()*1.2,big,a:.6+Math.random()*.4});}
+    const drawFlake=(f)=>{cx.save();cx.translate(f.x,f.y);cx.rotate(f.rot);cx.strokeStyle=`rgba(235,245,255,${f.a})`;cx.lineWidth=Math.max(1.6,f.r/6);cx.lineCap='round';
+      for(let k=0;k<6;k++){cx.rotate(Math.PI/3);cx.beginPath();cx.moveTo(0,0);cx.lineTo(0,-f.r);cx.moveTo(0,-f.r*.55);cx.lineTo(f.r*.28,-f.r*.8);cx.moveTo(0,-f.r*.55);cx.lineTo(-f.r*.28,-f.r*.8);cx.stroke();}
+      cx.restore();};
+    let last=performance.now(),alive=true;
+    const tick=t=>{if(!alive)return;const dt=Math.min(.05,(t-last)/1000);last=t;cx.clearRect(0,0,W,H);
+      for(const f of flakes){f.y+=f.vy*dt;f.x+=f.vx*dt+Math.sin(t/600+f.r)*0.3;f.rot+=f.vr*dt;if(f.y>H+20){f.y=-20;f.x=Math.random()*W;}
+        if(f.big)drawFlake(f);else{cx.beginPath();cx.fillStyle=`rgba(255,255,255,${f.a})`;cx.arc(f.x,f.y,f.r,0,Math.PI*2);cx.fill();}}
+      requestAnimationFrame(tick);};
+    requestAnimationFrame(tick);
+    const end=()=>{if(ov.classList.contains('out'))return;ov.classList.add('out');setTimeout(()=>{alive=false;ov.remove();},550);};
+    ov.addEventListener('click',end);setTimeout(end,3000);
+  }
+})();
+</script>
+
 <div id="lilo-print"></div>
 
 <script>
